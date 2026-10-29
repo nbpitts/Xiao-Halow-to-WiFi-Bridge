@@ -8,16 +8,19 @@ Based on the [Morse Micro MM-IoT-SDK](https://github.com/MorseMicro/MM-IoT-SDK) 
 
 - **HaLow STA** — Connects to a HaLow AP (e.g. 900 MHz) using SSID and passphrase from the web UI or NVS.
 - **2.4 GHz AP** — Creates a Wi‑Fi AP; clients get DHCP and are NAT'd over the HaLow link.
+- **Always reachable** — The AP and web UI start before HaLow connects, so wrong HaLow credentials can always be fixed from the web page.
 - **Web configuration** — Connect to the device's AP and open **http://192.168.4.1** to set:
-  - HaLow SSID and passphrase  
-  - 2.4 GHz AP SSID and password  
-  - Country code  
-  - TCP buffer size (Small / Medium / Large)  
+  - HaLow SSID, passphrase and country code
+  - 2.4 GHz AP SSID, password, channel, maximum clients and security (WPA2 or WPA2/WPA3)
+  - Upstream DNS server (blank = use the HaLow network's DNS)
+  - Optional password for the web page
   - Language (English, Spanish, 中文)
-- **RSSI** — HaLow RSSI shown on the web page (refreshes every 15 s) and printed to the serial console every 15 seconds.
+- **Live status** — HaLow link, RSSI, IP/gateway, client count and uptime update every 5 s without reloading the form. RSSI is also printed to the serial console every 15 s.
+- **Input checking** — Invalid values (e.g. a Wi‑Fi password under 8 characters, unknown country code) are rejected with a message instead of being saved, and bad stored values fall back to defaults at boot.
+- **Factory reset** — Hold the **BOOT** button for 5 seconds while the bridge is running (the LED goes solid) to erase all settings.
 - **LED status** — On the XIAO user LED (GPIO 21): **1 blink** every 10 s = connected, **3 blinks** every 10 s = disconnected (saves battery).
-- **Auto-reconnect** — If the HaLow link goes down, the device automatically tries to reconnect after 15 seconds.
-- **DNS forwarding** — Client DNS (e.g. to 192.168.4.1) is forwarded so internet access works through the bridge.
+- **Auto-reconnect** — If the HaLow link goes down, the device retries after 15 s, then backs off (1, 2, 4, up to 5 minutes) until it reconnects.
+- **DNS forwarding with cache** — Client DNS (to 192.168.4.1) is forwarded over HaLow; answers are cached for their TTL (10 s to 5 min) to save airtime.
 
 ## Hardware
 
@@ -36,10 +39,20 @@ From this repo root:
 
 ```bash
 cd examples/iperf
-export MMIOT_ROOT=/path/to/mm-iot-esp32   # path to this repo, if not already set
+export MMIOT_ROOT=/path/to/this/repo   # the directory that contains framework/ and examples/
 idf.py set-target esp32s3
 idf.py build
 ```
+
+If you change any `sdkconfig.defaults*` file, delete `examples/iperf/sdkconfig` first; the defaults only apply when `sdkconfig` is generated.
+
+### Your own default credentials
+
+To bake your own network names and passwords into the firmware without committing them, copy `examples/iperf/main/src/bridge_secrets.h.example` to `bridge_secrets.h` in the same folder and edit it. `bridge_secrets.h` is git-ignored. These defaults are used until settings are saved from the web UI, and again after a factory reset.
+
+### iperf (optional)
+
+The iperf throughput server is off by default. Enable it under `idf.py menuconfig` → **HaLow Bridge** → *Run iperf server for throughput testing*.
 
 ## Flashing and monitor
 
@@ -51,17 +64,17 @@ Replace `/dev/your_port` with the correct serial port (e.g. `COM3` on Windows).
 
 ## Usage
 
-1. **Power the device** — It will connect to the configured HaLow AP (or use defaults: SSID `Halow1`, passphrase `letmein111`).
+1. **Power the device** — It connects to the configured HaLow AP (defaults: SSID `Halow1`, passphrase `letmein111`, unless set in `bridge_secrets.h`).
 2. **Connect to its Wi‑Fi** — From a phone or laptop, join the 2.4 GHz AP (default SSID `XIAO_S3_HALOW`, password `letmein111`).
 3. **Open the web UI** — In a browser go to **http://192.168.4.1**.
-4. **Change settings** — Edit HaLow/AP credentials, country, buffer size, and language; click **Save**. Reboot the device so Wi‑Fi and buffer changes take effect.
+4. **Change settings** — Edit the settings and click **Save**, or **Save and reboot** to apply them right away. Password fields are always shown empty; leave them blank to keep the current password.
 5. **Reboot** — Use the "Reboot device" button on the page when needed.
 
-After saving, the page shows: *"Settings saved. Reboot to apply changes."*
+If you set a web page password, the browser asks for it (any user name works). If you forget it, use the factory reset.
 
 ## TCP buffer size (Small / Medium / Large)
 
-Buffer size is chosen at **build time** via `sdkconfig.defaults` in `examples/iperf/`:
+Buffer size is chosen at **build time** via `sdkconfig.defaults` in `examples/iperf/`; the web page shows the size the firmware was built with.
 
 | Option   | Config file                  | TCP window | Use when        |
 |----------|------------------------------|------------|-----------------|
@@ -69,15 +82,14 @@ Buffer size is chosen at **build time** via `sdkconfig.defaults` in `examples/ip
 | Medium   | `sdkconfig.defaults.medium`  | 32 KB      | Balanced        |
 | Large    | `sdkconfig.defaults` (default) | 50 KB   | Best throughput |
 
-To use Small or Medium, copy the matching file over `sdkconfig.defaults` in `examples/iperf/`, then build:
+To use Small or Medium, copy the matching file over `sdkconfig.defaults` in `examples/iperf/`, delete the generated `sdkconfig`, then build:
 
 ```bash
 cd examples/iperf
 cp sdkconfig.defaults.small sdkconfig.defaults
+rm -f sdkconfig
 idf.py build
 ```
-
-Select the same option in the web UI so the device "preset" matches the build. Buffer size takes effect after reboot.
 
 ## LED (GPIO 21)
 
@@ -92,11 +104,11 @@ All under `examples/iperf/main/src/`:
 
 | File              | Role                                      |
 |-------------------|-------------------------------------------|
-| `iperf.c`         | App entry, HaLow init, starts AP & iperf |
-| `mm_app_common.c` | HaLow init, link/reconnect, LED, RSSI    |
+| `iperf.c`         | App entry: starts AP, HaLow, optional iperf |
+| `mm_app_common.c` | HaLow init, reconnect supervisor, LED, RSSI, factory reset |
 | `nat_router.c`    | 2.4 GHz AP, NAPT, default route, DNS      |
 | `dns_forwarder.c` | DNS forwarder for client internet access |
-| `settings.c/h`    | NVS load/save for web settings            |
+| `settings.c/h`    | NVS load/save and validation of settings  |
 | `web_config.c`    | HTTP server and web UI (EN/ES/ZH)         |
 
 ## License
