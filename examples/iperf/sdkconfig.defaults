@@ -1,6 +1,10 @@
 CONFIG_LWIP_NETIF_STATUS_CALLBACK=y
 CONFIG_LWIP_IP_FORWARD=y
 CONFIG_LWIP_IPV4_NAPT=y
+# The HaLow netif is a plain lwIP netif whose netif->state belongs to the Morse driver. This makes
+# esp_netif keep its own pointer in netif client data instead, so its DHCP/IPv6 hooks skip the
+# HaLow netif rather than crashing when HaLow gets an address after the AP is up.
+CONFIG_ESP_NETIF_BRIDGE_EN=y
 # Required for NAPT to work on ESP (see lwip/port/include/lwipopts.h)
 CONFIG_LWIP_L2_TO_L3_COPY=y
 CONFIG_LWIP_IPV6_AUTOCONFIG=y
@@ -13,6 +17,8 @@ CONFIG_FREERTOS_HZ=1000
 # MMOSAL_TASK_PRI_HIGH). See "Timers" section in the Morse Micro Operating System Abstraction Layer
 # (mmosal) API docs.
 CONFIG_FREERTOS_TIMER_TASK_PRIORITY=10
+# Timer callbacks (LED, route fix) print to the console; give the timer task some headroom.
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=3072
 
 CONFIG_IDF_TARGET="esp32s3"
 
