@@ -33,10 +33,13 @@
 #include "mmiperf.h"
 #include "mm_app_common.h"
 #include "settings.h"
+#include "nat_router.h"
+#include "sdkconfig.h"
 
 /* ------------------------ Configuration options ------------------------ */
 
-    extern void start_2ghz_ap(void);
+/** How long app_main waits for HaLow before starting iperf anyway (the bridge works regardless). */
+#define IPERF_LINK_WAIT_MS              120000
 
 /** Iperf configurations. */
 enum iperf_type
@@ -72,6 +75,7 @@ enum iperf_type
 
 /* ------------------------ End of configuration options ------------------------ */
 
+#if CONFIG_BRIDGE_ENABLE_IPERF
 /** Array of power of 10 unit specifiers. */
 static const char units[] = {' ', 'K', 'M', 'G', 'T'};
 
@@ -250,6 +254,7 @@ static void start_udp_server(void)
                ip6_config.ip6_addr[0], args.local_port);
     }
 }
+#endif /* CONFIG_BRIDGE_ENABLE_IPERF */
 
 /**
  * Main entry point to the application. This will be invoked in a thread once operating system
@@ -257,26 +262,31 @@ static void start_udp_server(void)
  */
 void app_main(void)
 {
-    printf("\n\nMorse Iperf Demo (Built " __DATE__ " " __TIME__ ")\n\n");
+    printf("\n\nHaLow to Wi-Fi Bridge (Built " __DATE__ " " __TIME__ ")\n\n");
 
     settings_init();
 
-    /* 1. Initialize and connect to HaLow */
+    /* 1. Initialize the HaLow radio and IP stack (LwIP must exist before the AP netif) */
     app_wlan_init();
-    app_wlan_start();
+    app_wlan_set_link_up_hook(nat_router_on_halow_link_up);
 
-    /* 2. Wait for the stack to settle */
-    printf("Waiting 2 seconds for Morse stack to settle...\n");
-    vTaskDelay(pdMS_TO_TICKS(2000));
-
-    /* 3. Start the 2.4GHz AP (This function is in nat_router.c) */
+    /* 2. Start the 2.4GHz AP and web UI first, so settings can always be fixed even if the
+     *    HaLow network is unreachable or the HaLow credentials are wrong. */
     printf("\nStarting 2.4GHz Wi-Fi AP for NAT Routing...\n");
     start_2ghz_ap();
     printf("Web settings: connect to the AP and open http://192.168.4.1\n\n");
 
-    enum iperf_type iperf_mode = IPERF_TYPE;
+    /* 3. Connect to HaLow; a supervisor task keeps reconnecting in the background */
+    app_wlan_start();
 
-    /* 4. Start the Iperf service based on the macro */
+#if CONFIG_BRIDGE_ENABLE_IPERF
+    /* 4. Optional iperf service for throughput testing */
+    if (!app_wlan_wait_link(IPERF_LINK_WAIT_MS))
+    {
+        printf("HaLow not up yet; starting iperf anyway\n");
+    }
+
+    enum iperf_type iperf_mode = IPERF_TYPE;
     switch (iperf_mode)
     {
     case IPERF_TCP_SERVER:
@@ -292,4 +302,5 @@ void app_main(void)
         start_tcp_client();
         break;
     }
+#endif
 }

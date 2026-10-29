@@ -20,30 +20,10 @@
 #include "mm_app_loadconfig.h"
 #include "mmwlan_regdb.def"
 #include "settings.h"
+#include <string.h>
 
 
-#define COUNTRY_CODE "US"
-#ifndef COUNTRY_CODE
-#error COUNTRY_CODE must be defined to the appropriate 2 character country code. \
-       See mmwlan_regdb.def for valid options.
-#endif
-
-#ifndef COUNTRY_CODE
-#define COUNTRY_CODE "??"
-#endif
-
-/* Default SSID  */
-#ifndef SSID
-/** SSID of the AP to connect to. (Do not quote; it will be stringified.) */
-#define SSID                            Halow1
-#endif
-
-/* Default passphrase  */
-#ifndef SAE_PASSPHRASE
-/** Passphrase of the AP (ignored if security type is not SAE).
- *  (Do not quote; it will be stringified.) */
-#define SAE_PASSPHRASE                  letmein111
-#endif
+/* The country code now comes from settings (web UI / NVS); see settings.c for its default. */
 
 /* Default security type  */
 #ifndef SECURITY_TYPE
@@ -76,10 +56,6 @@
 #endif
 
 
-/** Stringify macro. Do not use directly; use @ref STRINGIFY(). */
-#define _STRINGIFY(x) #x
-/** Convert the content of the given macro to a string. */
-#define STRINGIFY(x) _STRINGIFY(x)
 
 void load_mmipal_init_args(struct mmipal_init_args *args)
 {
@@ -127,21 +103,29 @@ void load_mmipal_init_args(struct mmipal_init_args *args)
     }
 }
 
+bool country_code_is_valid(const char *country_code)
+{
+    if (country_code == NULL || strlen(country_code) != 2)
+    {
+        return false;
+    }
+    return mmwlan_lookup_regulatory_domain(get_regulatory_db(), country_code) != NULL;
+}
+
 const struct mmwlan_s1g_channel_list* load_channel_list(void)
 {
-    char strval[16];
     const struct mmwlan_s1g_channel_list *channel_list;
     bridge_settings_t s;
     settings_load(&s);
 
-    (void)mmosal_safer_strcpy(strval, s.country[0] ? s.country : COUNTRY_CODE, sizeof(strval));
-    channel_list = mmwlan_lookup_regulatory_domain(get_regulatory_db(), strval);
+    /* settings_load() only returns country codes that exist in the regulatory database */
+    channel_list = mmwlan_lookup_regulatory_domain(get_regulatory_db(), s.country);
     if (channel_list == NULL)
     {
-        printf("Could not find specified regulatory domain matching country code %s\n", strval);
-        printf("Please set the configuration key wlan.country_code to the correct country code.\n");
-        MMOSAL_ASSERT(false);
+        printf("Regulatory domain %s not found, falling back to US\n", s.country);
+        channel_list = mmwlan_lookup_regulatory_domain(get_regulatory_db(), "US");
     }
+    MMOSAL_ASSERT(channel_list != NULL);
     return channel_list;
 }
 
@@ -150,12 +134,10 @@ void load_mmwlan_sta_args(struct mmwlan_sta_args *sta_config)
     bridge_settings_t s;
     settings_load(&s);
 
-    (void)mmosal_safer_strcpy((char *)sta_config->ssid, s.halow_ssid[0] ? s.halow_ssid : STRINGIFY(SSID),
-                              sizeof(sta_config->ssid));
+    (void)mmosal_safer_strcpy((char *)sta_config->ssid, s.halow_ssid, sizeof(sta_config->ssid));
     sta_config->ssid_len = strlen((char *)sta_config->ssid);
 
-    (void)mmosal_safer_strcpy(sta_config->passphrase, s.halow_pass[0] ? s.halow_pass : STRINGIFY(SAE_PASSPHRASE),
-                              sizeof(sta_config->passphrase));
+    (void)mmosal_safer_strcpy(sta_config->passphrase, s.halow_pass, sizeof(sta_config->passphrase));
     sta_config->passphrase_len = strlen(sta_config->passphrase);
 
     sta_config->security_type = SECURITY_TYPE;
@@ -163,4 +145,11 @@ void load_mmwlan_sta_args(struct mmwlan_sta_args *sta_config)
 
 void load_mmwlan_settings(void)
 {
+    /* A bridge is always powered and forwards traffic for other devices: never doze. With power
+     * save on, frames the AP sends while the STA sleeps (ARP, replies to clients) can be lost. */
+    enum mmwlan_status status = mmwlan_set_power_save_mode(MMWLAN_PS_DISABLED);
+    if (status != MMWLAN_SUCCESS)
+    {
+        printf("Could not disable HaLow power save (%d)\n", (int)status);
+    }
 }

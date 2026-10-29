@@ -12,6 +12,7 @@
  * @{
  */
 
+#include <stdbool.h>
 #include "mmipal.h"
 #include "mmwlan.h"
 
@@ -25,6 +26,11 @@ extern "C" {
  * @returns A pointer to the channel list to load.
  */
 const struct mmwlan_s1g_channel_list* load_channel_list(void);
+
+/**
+ * Returns true if @p country_code is a 2-letter code present in the HaLow regulatory database.
+ */
+bool country_code_is_valid(const char *country_code);
 
 /**
  * Loads the provided structure with initialization parameters

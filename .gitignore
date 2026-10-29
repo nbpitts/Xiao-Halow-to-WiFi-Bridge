@@ -90,3 +90,6 @@ dependencies.lock
 
 # managed_components for examples
 managed_components
+
+# Local HaLow bridge credentials (see bridge_secrets.h.example)
+bridge_secrets.h
