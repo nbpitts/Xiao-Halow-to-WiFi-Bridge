@@ -1,0 +1,10 @@
+menu "HaLow Bridge"
+
+    config BRIDGE_ENABLE_IPERF
+        bool "Run iperf server for throughput testing"
+        default n
+        help
+            Start an iperf server (UDP, port 5001 by default) after the HaLow link comes up.
+            Useful for measuring link speed; leave off for normal bridge use to save RAM and CPU.
+
+endmenu

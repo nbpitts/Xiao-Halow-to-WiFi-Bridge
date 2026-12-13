@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /**
@@ -42,25 +43,39 @@
 
 /**
  * Returns the last sampled HaLow RSSI (dBm), or INT32_MIN if unknown.
- * Updated every 15 seconds by the RSSI timer.
+ * Updated every 15 seconds by the HaLow supervisor task.
  */
 int32_t get_halow_rssi(void);
 
+/** Returns true while the HaLow link is up (associated and has an IP address). */
+bool halow_link_is_up(void);
+
 /**
- * Initializes the WLAN interface using settings specified in the config store.
- *
- * If no settings are found, the defaults are used.
+ * Register a function called from the HaLow supervisor task (not from a callback context) each
+ * time the HaLow link comes up. Used to fix routing and update the DNS upstream.
+ */
+void app_wlan_set_link_up_hook(void (*hook)(void));
+
+/**
+ * Initializes the WLAN interface and IP stack, the status LED and the factory-reset button.
  *
  * @warning This must be called only once.
  */
 void app_wlan_init(void);
 
 /**
- * Starts the WLAN interface and connects to Wi-Fi using settings specified in the config store.
- *
- * If no settings are found, the defaults are used.
+ * Starts connecting to the HaLow AP and returns immediately. A supervisor task keeps retrying
+ * (with backoff) whenever the link is down, so this never blocks the 2.4 GHz AP or web UI.
  */
 void app_wlan_start(void);
+
+/**
+ * Waits for the HaLow link to come up.
+ *
+ * @param timeout_ms  Maximum time to wait, or UINT32_MAX to wait forever.
+ * @return true if the link is up.
+ */
+bool app_wlan_wait_link(uint32_t timeout_ms);
 
 /**
  * Disconnects from Wi-Fi and de-initializes the WLAN interface.
